@@ -204,8 +204,13 @@ runs:
       if: ${{ inputs.platform == 'ios' }}
       working-directory: ${{ inputs.working-directory }}
       shell: bash
+      env:
+        IOS_EXPORT_OPTIONS_PLIST: ${{ inputs.export-options-plist }}
       run: |
-        echo '${{ inputs.export-options-plist }}' > ios/ExportOptions.plist
+        # Read from the environment rather than pasted into the script: the
+        # plist comes from a secret, and pasted into '...' it would end at its
+        # first apostrophe, with the rest run as shell code.
+        printf '%s\n' "$IOS_EXPORT_OPTIONS_PLIST" > ios/ExportOptions.plist
 
     - name: Install certificates and provisioning profiles
       if: ${{ inputs.platform == 'ios' }}
@@ -231,8 +236,12 @@ runs:
         security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
         security unlock-keychain -p "$IOS_GITHUB_KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
 
-        # Import certificate to keychain
-        security import $CERTIFICATE_PATH -P ${{ env.IOS_BUILD_CERTIFICATE_PASSWORD }} -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+        # Import certificate to keychain. The password is passed as a quoted
+        # variable: an expression pasted into the script unquoted would let the
+        # shell split or expand it, so a password with a space, $, &, !, quotes
+        # or similar reached `security` altered ("The user name or passphrase
+        # you entered is not correct").
+        security import "$CERTIFICATE_PATH" -P "$IOS_BUILD_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
 
         # Unlocking a keychain does not grant a tool permission to use a key
         # inside it: every private key carries a partition list naming who may.
